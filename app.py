@@ -130,6 +130,14 @@ def health_to_color(health):
     return "#e53e3e"
 
 
+def service_status_from_risk(risk):
+    """Map system risk to a service-status label."""
+    if risk >= 75:  return ("Service Disruption Imminent", "#e53e3e")
+    if risk >= 50:  return ("Degraded Service Likely",     "#dd6b20")
+    if risk >= 25:  return ("Service Reliable — Monitor",  "#d69e2e")
+    return ("Service Reliable",                            "#38a169")
+
+
 # ════════════════════════════════════════════════════════════════
 #  SIDEBAR — sensor inputs + scenario presets
 # ════════════════════════════════════════════════════════════════
@@ -209,6 +217,7 @@ component_healths = {
 
 system_risk = compute_system_risk(component_healths)
 risk_color = risk_to_color(system_risk)
+service_label, service_color = service_status_from_risk(system_risk)
 
 
 # ════════════════════════════════════════════════════════════════
@@ -223,7 +232,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── Row 1: Key Metrics ──
+# ── Row 1: Key Metrics (service-impact only, no cost) ──
 col1, col2, col3, col4 = st.columns(4)
 
 with col1:
@@ -235,11 +244,7 @@ with col2:
     st.metric("Weakest Component", min_health_component, f"{min_health:.0f}%")
 
 with col3:
-    if   system_risk >= 75: cost_exposure = 350000
-    elif system_risk >= 50: cost_exposure = 120000
-    elif system_risk >= 25: cost_exposure = 30000
-    else:                   cost_exposure = 5000
-    st.metric("Cost Exposure", f"${cost_exposure:,.0f}", "If failure occurs")
+    st.metric("Service Status", service_label)
 
 with col4:
     station_pop = {
@@ -315,7 +320,7 @@ with col_right:
 
 st.markdown("---")
 
-# ── Row 3: Fault Propagation Paths + Impact ──
+# ── Row 3: Fault Propagation Paths + Community Impact ──
 col_fault, col_impact = st.columns([1, 1])
 
 with col_fault:
@@ -384,34 +389,36 @@ with col_fault:
             ''', unsafe_allow_html=True)
 
 with col_impact:
-    st.markdown("### 💰 Impact Estimation")
+    st.markdown("### 🏘️ Community Impact")
 
     if system_risk < 25:
         st.markdown("""
         <div style="background:#f0fff4; border-radius:12px; padding:20px;
                     border:1px solid #c6f6d5;">
-            <h4 style="color:#38a169; margin:0;">Low Risk — Normal Operations</h4>
-            <p style="color:#666;">All components within acceptable limits.
-            Continue routine monitoring.</p>
+            <h4 style="color:#38a169; margin:0;">Service Reliable</h4>
+            <p style="color:#666; margin-top:8px;">
+              All components within acceptable limits. Continue routine monitoring.
+              No community impact anticipated.
+            </p>
         </div>
         """, unsafe_allow_html=True)
-        repair_cost = 0
-        downtime = 4
-        reg_penalty = 0
-        total_cost = 0
     else:
+        # Service disruption projections (illustrative — community focus only)
         failure_prob = min(system_risk / 100, 0.95)
-        cost_map = {"IGBT Module": 2500, "DC-Link Capacitor": 800,
-                    "Pump Bearings": 1200, "Mechanical Seal": 900,
-                    "Gate Driver": 350, "Stator Winding": 5000,
-                    "Impeller": 600, "Diode Bridge Rectifier": 200}
-        repair_cost = sum(
-            (100 - h) / 100 * cost_map.get(name, 500)
-            for name, h in component_healths.items() if h < 70
-        )
-        downtime = max(4, int(system_risk / 100 * 72))
-        reg_penalty = int(system_risk / 100 * 100000) if system_risk > 60 else 0
-        total_cost = repair_cost + reg_penalty + (pop_at_risk * 5)
+        expected_outage_hours = max(4, int(system_risk / 100 * 72))
+        if system_risk >= 75:
+            advisory = "Boil Water Advisory likely"
+            bottled_water_need = pop_at_risk
+        elif system_risk >= 50:
+            advisory = "Service pressure reductions expected"
+            bottled_water_need = int(pop_at_risk * 0.5)
+        else:
+            advisory = "Intermittent service interruptions possible"
+            bottled_water_need = int(pop_at_risk * 0.2)
+
+        households_affected = int(pop_at_risk / 2.6)   # US avg household size ≈ 2.6
+        schools_affected   = max(0, int(pop_at_risk / 5000))
+        healthcare_affected = max(0, int(pop_at_risk / 12000))
 
         st.markdown(f"""
         <div style="background:linear-gradient(135deg,#2d3748 0%,#1a202c 100%);
@@ -428,34 +435,55 @@ with col_impact:
                 <div>
                     <div style="color:#a0aec0; font-size:0.75rem;
                                 text-transform:uppercase; letter-spacing:1px;">
-                                Expected Downtime</div>
+                                Expected Service Outage</div>
                     <div style="font-size:2rem; font-weight:700;
-                                font-family:'JetBrains Mono';">{downtime}h</div>
+                                font-family:'JetBrains Mono';">
+                                {expected_outage_hours}h</div>
                 </div>
                 <div>
                     <div style="color:#a0aec0; font-size:0.75rem;
                                 text-transform:uppercase; letter-spacing:1px;">
-                                Repair Cost</div>
+                                People Affected</div>
                     <div style="font-size:2rem; font-weight:700;
-                                font-family:'JetBrains Mono';">${repair_cost:,.0f}</div>
+                                font-family:'JetBrains Mono';">
+                                {pop_at_risk:,}</div>
                 </div>
                 <div>
                     <div style="color:#a0aec0; font-size:0.75rem;
                                 text-transform:uppercase; letter-spacing:1px;">
-                                Regulatory Penalty</div>
+                                Households Affected</div>
                     <div style="font-size:2rem; font-weight:700;
-                                font-family:'JetBrains Mono'; color:#fc8181;">
-                                ${reg_penalty:,.0f}</div>
+                                font-family:'JetBrains Mono';">
+                                {households_affected:,}</div>
+                </div>
+                <div>
+                    <div style="color:#a0aec0; font-size:0.75rem;
+                                text-transform:uppercase; letter-spacing:1px;">
+                                Schools Impacted</div>
+                    <div style="font-size:2rem; font-weight:700;
+                                font-family:'JetBrains Mono';">
+                                {schools_affected}</div>
+                </div>
+                <div>
+                    <div style="color:#a0aec0; font-size:0.75rem;
+                                text-transform:uppercase; letter-spacing:1px;">
+                                Healthcare Facilities</div>
+                    <div style="font-size:2rem; font-weight:700;
+                                font-family:'JetBrains Mono';">
+                                {healthcare_affected}</div>
                 </div>
             </div>
             <div style="margin-top:16px; border-top:1px solid #4a5568;
                         padding-top:12px;">
                 <div style="color:#a0aec0; font-size:0.75rem;
                             text-transform:uppercase; letter-spacing:1px;">
-                            Total Risk-Weighted Cost Exposure</div>
-                <div style="font-size:2.5rem; font-weight:700;
-                            font-family:'JetBrains Mono'; color:#fbd38d;">
-                            ${total_cost:,.0f}</div>
+                            Public Health Advisory</div>
+                <div style="font-size:1.3rem; font-weight:700; color:#fbd38d;
+                            margin-top:4px;">
+                            {advisory}</div>
+                <div style="font-size:0.85rem; color:#a0aec0; margin-top:6px;">
+                  Estimated bottled-water need: {bottled_water_need:,} people
+                </div>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -468,15 +496,6 @@ col_maint, col_rul = st.columns([1, 1])
 with col_maint:
     st.markdown("### 🛠️ Maintenance Priority Ranking")
 
-    cost_map = {"IGBT Module": 2500, "DC-Link Capacitor": 800,
-                "Pump Bearings": 1200, "Mechanical Seal": 900,
-                "Gate Driver": 350, "Stator Winding": 5000,
-                "Impeller": 600, "Diode Bridge Rectifier": 200}
-    lead_map = {"IGBT Module": 14, "DC-Link Capacitor": 7,
-                "Pump Bearings": 10, "Mechanical Seal": 7,
-                "Gate Driver": 5, "Stator Winding": 21,
-                "Impeller": 14, "Diode Bridge Rectifier": 3}
-
     maint_data = []
     for name, health in component_healths.items():
         urgency = (100 - health)
@@ -484,8 +503,6 @@ with col_maint:
             "Component": name,
             "Health": f"{health:.0f}%",
             "Urgency": f"{urgency:.0f}",
-            "Cost": f"${cost_map.get(name, 500):,}",
-            "Lead Time": f"{lead_map.get(name, 7)}d",
             "Action": ("🔴 Replace Now" if health < 20
                        else "🟡 Schedule" if health < 50
                        else "🟢 Monitor"),
@@ -648,72 +665,6 @@ fig_kg.update_layout(
     yaxis=dict(showgrid=False, showticklabels=False, zeroline=False),
 )
 st.plotly_chart(fig_kg, use_container_width=True)
-
-# ── Row 6: Preventive vs Reactive Cost ──
-st.markdown("---")
-st.markdown("### 💡 Maintenance Decision: Preventive vs. Reactive")
-
-col_prev, col_react = st.columns(2)
-
-cost_map_prev = {"IGBT Module": 2500, "DC-Link Capacitor": 800,
-                 "Pump Bearings": 1200, "Mechanical Seal": 900,
-                 "Gate Driver": 350, "Stator Winding": 5000,
-                 "Impeller": 600, "Diode Bridge Rectifier": 200}
-
-preventive_cost = sum(
-    cost_map_prev.get(name, 500)
-    for name, h in component_healths.items() if h < 50
-)
-reactive_cost = preventive_cost * 3.5 + reg_penalty if system_risk > 25 else preventive_cost
-
-with col_prev:
-    st.markdown(f"""
-    <div style="background:#f0fff4; border-radius:12px; padding:20px;
-                border:2px solid #c6f6d5; text-align:center;">
-        <div style="font-size:0.85rem; color:#38a169;
-                    text-transform:uppercase; letter-spacing:1px;">
-                    Preventive Maintenance (Now)</div>
-        <div style="font-size:2.8rem; font-weight:700;
-                    font-family:'JetBrains Mono'; color:#2f855a;">
-                    ${preventive_cost:,.0f}</div>
-        <div style="font-size:0.9rem; color:#666;">
-            Planned downtime: 8-16 hours<br/>
-            Zero regulatory risk<br/>
-            Zero population impact
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with col_react:
-    st.markdown(f"""
-    <div style="background:#fff5f5; border-radius:12px; padding:20px;
-                border:2px solid #fed7d7; text-align:center;">
-        <div style="font-size:0.85rem; color:#e53e3e;
-                    text-transform:uppercase; letter-spacing:1px;">
-                    Reactive Repair (After Failure)</div>
-        <div style="font-size:2.8rem; font-weight:700;
-                    font-family:'JetBrains Mono'; color:#c53030;">
-                    ${reactive_cost:,.0f}</div>
-        <div style="font-size:0.9rem; color:#666;">
-            Emergency downtime: {downtime}-72 hours<br/>
-            Regulatory penalties: ${reg_penalty:,.0f}<br/>
-            Population affected: {pop_at_risk:,}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-if preventive_cost > 0 and reactive_cost > preventive_cost:
-    savings = reactive_cost - preventive_cost
-    roi = (savings / preventive_cost) * 100
-    st.markdown(f"""
-    <div style="background:#ebf8ff; border-radius:12px; padding:16px;
-                margin-top:12px; text-align:center; border:1px solid #bee3f8;">
-        <span style="font-size:1.1rem; color:#2b6cb0; font-weight:600;">
-            Preventive maintenance saves ${savings:,.0f} ({roi:.0f}% ROI) and
-            protects {pop_at_risk:,} residents
-        </span>
-    </div>
-    """, unsafe_allow_html=True)
 
 # ── Footer ──
 st.markdown("---")
